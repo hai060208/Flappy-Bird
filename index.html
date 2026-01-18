@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background: #121212; margin: 0; display: flex; align-items: center; justify-content: center; height: 100vh; overflow: hidden; font-family: sans-serif; touch-action: none; }
+        #game-container { position: relative; width: 100%; height: 100%; max-width: 450px; background: #70c5ce; border-left: 3px solid #fff; border-right: 3px solid #fff; overflow: hidden; }
+        canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+        
+        #score-container { position: absolute; top: 6%; width: 100%; text-align: center; z-index: 10; pointer-events: none; }
+        #score { font-size: 75px; font-weight: 900; color: white; -webkit-text-stroke: 2.5px black; margin: 0; filter: drop-shadow(0 5px 0 rgba(0,0,0,0.3)); }
+        #personal-best { font-size: 18px; color: #ffeb3b; -webkit-text-stroke: 0.5px black; font-weight: bold; }
+
+        #trophy-btn { position: absolute; top: 20px; right: 20px; z-index: 60; font-size: 35px; cursor: pointer; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5)); transition: 0.2s; }
+        
+        .overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 50; text-align: center; color: white; padding: 30px; }
+        
+        input { background: white !important; color: black !important; padding: 15px; border-radius: 12px; width: 85%; max-width: 300px; text-align: center; font-weight: bold; margin-bottom: 15px; font-size: 18px; border: 4px solid #e86101; outline: none; }
+        
+        .btn-custom { background: #e86101; border: 2px solid white; color: white; width: 220px; padding: 12px 0; font-size: 20px; font-weight: 900; border-radius: 999px; box-shadow: 0 6px 0 #a04500; margin: 8px auto; cursor: pointer; transition: 0.1s; }
+        .btn-custom:active { transform: translateY(3px); box-shadow: 0 3px 0 #a04500; }
+        
+        /* Bảng xếp hạng Top 10 */
+        #leaderboard-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #1e293b; border: 4px solid #f1c40f; border-radius: 25px; width: 90%; max-width: 380px; padding: 20px; z-index: 100; display: none; color: white; box-shadow: 0 0 50px rgba(0,0,0,0.8); }
+        .rank-list-container { max-height: 350px; overflow-y: auto; margin-bottom: 15px; }
+        .rank-item { display: flex; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.1); padding: 10px 10px; font-size: 17px; }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div id="score-container">
+            <p id="score">0</p>
+            <p id="personal-best">KỶ LỤC: 0</p>
+        </div>
+
+        <div id="trophy-btn" onclick="openLB()">🏆</div>
+
+        <canvas id="game"></canvas>
+        
+        <div id="authScreen" class="overlay">
+            <h1 class="text-6xl font-black mb-2 italic text-yellow-400" style="-webkit-text-stroke: 2px black;">GAME LẠ</h1>
+            <p class="mb-8 text-gray-200 font-bold uppercase tracking-wider">đăng kí or đăng nhập</p>
+            <input type="text" id="username" placeholder="Tên tài khoản..." maxlength="12">
+            <input type="password" id="password" placeholder="Mật khẩu..." maxlength="12">
+            <button onclick="handleRegister()" class="btn-custom">ĐĂNG KÍ</button>
+            <button onclick="handleLogin()" class="btn-custom" style="background: #2980b9; box-shadow: 0 6px 0 #1a5276;">ĐĂNG NHẬP</button>
+            <p id="authMsg" class="mt-4 text-red-400 font-bold px-4 h-6"></p>
+        </div>
+
+        <div id="leaderboard-modal">
+            <h2 class="text-2xl font-black text-yellow-400 mb-4 text-center underline italic">TOP 10 CAO THỦ 🏆</h2>
+            <div id="rankDataList" class="rank-list-container"></div>
+            <button onclick="closeLB()" class="w-full bg-red-600 py-3 rounded-full font-black text-white shadow-lg">ĐÓNG LẠI</button>
+        </div>
+
+        <div id="gameOver" class="overlay hidden">
+            <h1 class="text-5xl font-black mb-6 text-red-500" style="-webkit-text-stroke: 1.5px black;">THUA RỒI!</h1>
+            <p class="text-xl text-white font-bold">di chuyển cột nha :))</p>
+            <div class="my-8 py-4 border-y border-white/20 w-full"><p id="final-score-text" class="text-2xl font-black text-white"></p></div>
+            <button onclick="startGame()" class="btn-custom">CHƠI LẠI</button>
+        </div>
+    </div>
+
+<script>
+const firebaseConfig = {
+    apiKey: "AIzaSyCXwNaPApqVPjqWQBBi5jf2Kg4jscHgGWI",
+    authDomain: "flutter-ai-playground-7f310.firebaseapp.com",
+    projectId: "flutter-ai-playground-7f310",
+    storageBucket: "flutter-ai-playground-7f310.firebasestorage.app",
+    messagingSenderId: "26396209126",
+    appId: "1:26396209126:web:562b3dfcaa21a559a17027",
+    databaseURL: "https://flutter-ai-playground-7f310-default-rtdb.asia-southeast1.firebasedatabase.app"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const scoreEl = document.getElementById("score");
+const pbEl = document.getElementById("personal-best");
+const authScreen = document.getElementById("authScreen");
+const gameOverEl = document.getElementById("gameOver");
+const authMsg = document.getElementById("authMsg");
+
+const imgBird = new Image(); 
+imgBird.src = 'flappy.png'; 
+let birdLoaded = false;
+imgBird.onload = () => { birdLoaded = true; };
+
+let score = 0, highScore = 0, gameActive = false, worldY = 0, pipes = [], currentSpeed = 3.5, lastTime = 0, currentUser = null;
+const pW = 75, pGap = 210, pDist = 360;
+const bird = { x: 80, y: 300, w: 75, h: 55, a: 0 };
+
+function resize() {
+    canvas.width = document.getElementById("game-container").clientWidth;
+    canvas.height = document.getElementById("game-container").clientHeight;
+}
+window.onresize = resize; resize();
+
+function drawPipe(x, y, height, isTop) {
+    let grad = ctx.createLinearGradient(x, 0, x + pW, 0);
+    grad.addColorStop(0, '#2ecc71'); grad.addColorStop(0.5, '#55efc4'); grad.addColorStop(1, '#1b8d4a');
+    ctx.fillStyle = grad; ctx.strokeStyle = 'black'; ctx.lineWidth = 3;
+    if (isTop) {
+        ctx.fillRect(x, 0, pW, height); ctx.strokeRect(x, -5, pW, height + 5);
+        ctx.fillRect(x - 5, height - 25, pW + 10, 25); ctx.strokeRect(x - 5, height - 25, pW + 10, 25);
+    } else {
+        ctx.fillRect(x, y, pW, canvas.height - y); ctx.strokeRect(x, y, pW, canvas.height - y + 5);
+        ctx.fillRect(x - 5, y, pW + 10, 25); ctx.strokeRect(x - 5, y, pW + 10, 25);
+    }
+}
+
+async function handleRegister() {
+    const user = document.getElementById("username").value.trim().toLowerCase();
+    const pass = document.getElementById("password").value.trim();
+    if (!user || !pass) { authMsg.innerText = "❌ Nhập đủ thông tin!"; return; }
+    const snap = await db.ref('users/' + user).once('value');
+    if (snap.exists()) { authMsg.innerText = "hiện đã có tk:)"; }
+    else { await db.ref('users/' + user).set({ pass, highScore: 0 }); currentUser = user; highScore = 0; loginSuccess(); }
+}
+
+async function handleLogin() {
+    const user = document.getElementById("username").value.trim().toLowerCase();
+    const pass = document.getElementById("password").value.trim();
+    if (!user || !pass) { authMsg.innerText = "❌ Nhập đủ thông tin!"; return; }
+    const snap = await db.ref('users/' + user).once('value');
+    const data = snap.val();
+    if (!data) { authMsg.innerText = "lộn tên rồi:))"; }
+    else if (data.pass !== pass) { authMsg.innerText = "lộn mk rồi:))"; }
+    else { currentUser = user; highScore = data.highScore || 0; loginSuccess(); }
+}
+
+function loginSuccess() { authScreen.classList.add('hidden'); pbEl.innerText = `KỶ LỤC: ${highScore}`; startGame(); }
+
+function handleInput(e) {
+    e.preventDefault();
+    let cy = e.touches ? e.touches[0].clientY : e.clientY;
+    let rect = canvas.getBoundingClientRect();
+    worldY = (cy - rect.top) * (canvas.height / rect.height) - (canvas.height / 2);
+}
+canvas.addEventListener('touchmove', handleInput, {passive: false});
+canvas.addEventListener('mousemove', handleInput);
+
+function loop(ts) {
+    if (!gameActive) return;
+    let dt = (ts - lastTime) / 16.67; if (dt > 2 || isNaN(dt)) dt = 1; lastTime = ts;
+    ctx.fillStyle = "#70c5ce"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    pipes.forEach((p, i) => {
+        p.x -= currentSpeed * dt;
+        let gy = p.y + worldY;
+        drawPipe(p.x, 0, gy - pGap/2, true); drawPipe(p.x, gy + pGap/2, 0, false);
+        if (bird.x + bird.w - 15 > p.x && bird.x + 15 < p.x + pW) {
+            if (bird.y + 15 < gy - pGap/2 || bird.y + bird.h - 15 > gy + pGap/2) endGame();
+        }
+        if (!p.counted && p.x + pW < bird.x) { score++; scoreEl.innerText = score; p.counted = true; currentSpeed += 0.2; }
+        if (p.x + pW < -100) { pipes.splice(i, 1); pipes.push({ x: pipes[pipes.length-1].x + pDist, y: Math.random() * (canvas.height * 0.4) + (canvas.height * 0.3), counted: false }); }
+    });
+    bird.a += 0.05 * dt; bird.y += Math.sin(bird.a) * 5 * dt;
+    ctx.save(); ctx.translate(bird.x + bird.w/2, bird.y + bird.h/2); ctx.rotate(Math.sin(bird.a) * 0.2);
+    if (birdLoaded) ctx.drawImage(imgBird, -bird.w/2, -bird.h/2, bird.w, bird.h);
+    else { ctx.fillStyle = "#f1c40f"; ctx.fillRect(-bird.w/2, -bird.h/2, bird.w, bird.h); }
+    ctx.restore(); requestAnimationFrame(loop);
+}
+
+function endGame() {
+    gameActive = false;
+    if (score > highScore) { highScore = score; db.ref('users/' + currentUser).update({ highScore }); pbEl.innerText = `KỶ LỤC: ${highScore}`; }
+    db.ref('leaderboard/' + currentUser).set({ name: currentUser, score: highScore });
+    document.getElementById("final-score-text").innerText = `ĐIỂM: ${score}`;
+    gameOverEl.classList.remove('hidden');
+}
+
+function startGame() {
+    gameOverEl.classList.add('hidden'); score = 0; scoreEl.innerText = "0"; currentSpeed = 3.5; worldY = 0; bird.y = canvas.height/2;
+    pipes = []; for(let i=0; i<3; i++) pipes.push({ x: canvas.width + 400 + (i * pDist), y: canvas.height/2, counted: false });
+    gameActive = true; lastTime = performance.now(); requestAnimationFrame(loop);
+}
+
+// Bảng xếp hạng - Đã sửa thành TOP 10 và chỉ màu tên bản thân
+function openLB() {
+    const modal = document.getElementById("leaderboard-modal");
+    const listEl = document.getElementById("rankDataList");
+    modal.style.display = "block";
+    listEl.innerHTML = "<p class='text-center animate-pulse py-4'>Đang tìm cao thủ...</p>";
+
+    db.ref('leaderboard').once('value').then((snapshot) => {
+        let list = [];
+        snapshot.forEach(child => { list.push(child.val()); });
+        list.sort((a, b) => b.score - a.score);
+        
+        // Lấy TOP 10 thay vì TOP 5
+        let top10 = list.slice(0, 10);
+
+        if (top10.length === 0) { listEl.innerHTML = "<p class='text-center py-4'>Chưa có điểm!</p>"; return; }
+
+        listEl.innerHTML = top10.map((item, i) => {
+            const isMe = (item.name === currentUser);
+            return `
+                <div class="rank-item">
+                    <span style="color: ${isMe ? '#ffeb3b' : '#ffffff'}; font-weight: ${isMe ? '900' : 'bold'};">
+                        ${i + 1}. ${item.name} ${isMe ? '(Bạn)' : ''}
+                    </span>
+                    <span style="color: white; font-weight: bold;">${item.score}</span>
+                </div>`;
+        }).join('');
+    });
+}
+function closeLB() { document.getElementById("leaderboard-modal").style.display = "none"; }
+</script>
+</body>
+</html>
